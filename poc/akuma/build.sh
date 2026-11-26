@@ -35,12 +35,20 @@ build() {
 	local site="$out/site"
 	rm -rf "$site"
 	mkdir -p "$site"
-	cp "$here/index.html" "$here/host.mjs" "$here/testnet.mjs" "$site/"
+	cp "$here/index.html" "$here/shell.html" "$here/host.mjs" "$here/testnet.mjs" "$site/"
+	# xterm.js for shell.html, from the npm registry once (cached under $out/dl), so the site needs no CDN.
+	if [ ! -f "$out/dl/xterm/package/lib/xterm.js" ] || [ ! -f "$out/dl/xterm-fit/package/lib/addon-fit.js" ]; then
+		mkdir -p "$out/dl/xterm" "$out/dl/xterm-fit"
+		curl -sSfL https://registry.npmjs.org/@xterm/xterm/-/xterm-5.5.0.tgz | tar -xz -C "$out/dl/xterm"
+		curl -sSfL https://registry.npmjs.org/@xterm/addon-fit/-/addon-fit-0.10.0.tgz | tar -xz -C "$out/dl/xterm-fit"
+	fi
+	cp "$out/dl/xterm/package/lib/xterm.js" "$out/dl/xterm/package/css/xterm.css" "$out/dl/xterm-fit/package/lib/addon-fit.js" "$site/"
 	cp "$out/cargo/wasm64-unknown-unknown/release/akuma_kernel_wasm.wasm" "$site/akuma.wasm"
 	cp "$out"/zig/guest/a64/*.elf "$site/"
 	# A guest of our own for the file system, built with zig's musl (static aarch64), and the archive it reads.
 	"$zig" cc -target aarch64-linux-musl -O2 -static -o "$site/fstest.elf" "$here/guest/fstest.c"
 	"$zig" cc -target aarch64-linux-musl -O2 -static -o "$site/pipetest.elf" "$here/guest/pipetest.c"
+	"$zig" cc -target aarch64-linux-musl -O2 -static -o "$site/sigtest.elf" "$here/guest/sigtest.c"
 	"$zig" cc -target aarch64-linux-musl -O2 -static -o "$site/nettest.elf" "$here/guest/nettest.c"
 	"$zig" cc -target aarch64-linux-musl -O2 -static -o "$site/httpget.elf" "$here/guest/httpget.c"
 	# The root file system: poc/akuma/rootfs plus the programs built here (/bin/echoargs).
@@ -71,7 +79,7 @@ build() {
 	cp "$out/dl/busybox.static" "$out/rootfs-stage/bin/busybox"
 	cp "$out/dl/apk.static" "$out/rootfs-stage/bin/apk"
 	cp "$out/dl/busybox.static" "$site/busybox.elf"
-	for t in sh ash ls cat cp mv rm mkdir rmdir echo grep egrep sed awk head tail wc sort uniq tr cut date sleep ps kill env true false test '[' expr uname id pwd touch chmod ln df du find xargs tar gzip gunzip zcat wget nc nslookup hexdump od diff basename dirname tee which printf stat readlink realpath vi less more tail yes seq free uptime whoami hostname time timeout; do
+	for t in sh ash tty stty clear reset ls cat cp mv rm mkdir rmdir echo grep egrep sed awk head tail wc sort uniq tr cut date sleep ps kill env true false test '[' expr uname id pwd touch chmod ln df du find xargs tar gzip gunzip zcat wget nc nslookup hexdump od diff basename dirname tee which printf stat readlink realpath vi less more tail yes seq free uptime whoami hostname time timeout; do
 		ln -sf busybox "$out/rootfs-stage/bin/$t"
 	done
 	mkdir -p "$out/rootfs-stage/etc/apk" "$out/rootfs-stage/tmp" "$out/rootfs-stage/root" "$out/rootfs-stage/usr/bin" "$out/rootfs-stage/usr/lib" "$out/rootfs-stage/var"
@@ -108,6 +116,7 @@ cases=(
 	"simdmovetest.elf 0 0\\ failure"
 	"fstest.elf 7 fstest\\ ok"
 	"pipetest.elf 7 pipetest\\ ok"
+	"sigtest.elf 7 sigtest\\ ok"
 	"nettest.elf 7 nettest\\ ok"
 	"dyntest.elf 7 dyntest\\ ok"
 )
@@ -136,6 +145,21 @@ test_all() {
 		fi
 		rm -f "$log" "$log.err"
 	done
+	# The interactive page: xterm.js keys through the kernel's terminal (line discipline, echo, ^C to a handler).
+	log="$(mktemp)"
+	set +e
+	"$here/run-chrome.py" "$out/site" --page shell.html --rootfs rootfs.tar \
+		--keys 'stty size; [ -t 0 ] && echo is-a-tty\nsleep 30\n~\x03\necho after-$?\nexit 5' >"$log" 2>"$log.err"
+	got=$?
+	set -e
+	if [ "$got" = 5 ] && grep -aq 'is-a-tty' "$log" && grep -aq 'after-130' "$log"; then
+		echo "ok   shell.html (exit $got)"
+	else
+		echo "FAIL shell.html: exit $got (want 5), looking for is-a-tty and after-130"
+		head -c 1200 "$log" "$log.err" | sed 's/^/     /'
+		fail=1
+	fi
+	rm -f "$log" "$log.err"
 	return $fail
 }
 

@@ -1,0 +1,117 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>akuma shell</title>
+<link rel="stylesheet" href="xterm.css">
+<style>
+  html, body { height: 100%; margin: 0; background: #111; color: #ddd; font: 13px monospace; }
+  body { display: flex; flex-direction: column; }
+  header { padding: 6px 10px; display: flex; gap: 1em; align-items: baseline; flex-wrap: wrap; }
+  header b { color: #fff; }
+  #status { color: #8a8; }
+  #term { flex: 1; min-height: 0; padding: 0 6px 6px; }
+  #out { display: none; }
+</style>
+<header><b>akuma on kwemu</b><span>busybox sh, aarch64, in this tab</span><span id="status">loading...</span></header>
+<div id="term"></div>
+<pre id="out"></pre>
+<script src="xterm.js"></script>
+<script src="addon-fit.js"></script>
+<script type="module">
+// An interactive shell on the Akuma kernel (wasm64) running unmodified aarch64 busybox on kwemu. The kernel's console is
+// a terminal (Akuma's akuma-tty line discipline); this page is only the screen and the keyboard: xterm.js keys go in raw
+// through host.mjs's `tty` option, and what comes back is written to the screen as it is.
+//
+// ?net=ws (the default when served over http, e.g. by serve.py)  real TCP through serve.py's relay on this origin
+// ?net=test  the fake world of testnet.mjs   ?net=none  no network (the default from file://)
+// ?rootfs=NAME  the root file system archive (default rootfs.tar; rootfs-curl.tar has curl installed)
+// ?keys=L1%0AL2  type these lines, one per prompt (a line starting with ~ is typed a second after the previous one
+//               instead, without Enter: `~%03` is ^C to a running program), then report the screen in <pre id=out>
+import { run, wsNet } from "./host.mjs";
+
+const q = new URLSearchParams(location.search);
+const status = document.getElementById("status");
+const web = location.protocol.startsWith("http");
+const netArg = q.get("net") ?? (web ? "ws" : "none");
+const rootfsName = q.get("rootfs") ?? "rootfs.tar";
+
+const term = new Terminal({ cursorBlink: true, convertEol: false, scrollback: 5000, fontSize: 14,
+  theme: { background: "#111111", foreground: "#dddddd" } });
+const fit = new FitAddon.FitAddon();
+term.loadAddon(fit);
+term.open(document.getElementById("term"));
+fit.fit();
+term.focus();
+
+// The scripted keys (?keys): each line once the shell prompts again, a `~` line on a timer (see above).
+const script = q.has("keys") ? q.get("keys").split("\n") : null;
+let typed = 0, prompts = 0, input = null;
+const typeNext = () => {
+  while (script && input && typed < script.length) {
+    const line = script[typed];
+    if (line.startsWith("~")) {
+      typed++;
+      setTimeout(() => input(line.slice(1)), 1000);
+      return;
+    }
+    if (prompts <= 0) return;
+    prompts--;
+    typed++;
+    input(line + "\r");
+  }
+};
+
+let status_ = "running";
+try {
+  const [wasm, elf, rootfs] = await Promise.all([
+    fetch("akuma.wasm").then((r) => r.arrayBuffer()),
+    fetch("busybox.elf").then((r) => r.arrayBuffer()),
+    rootfsName !== "none" ? fetch(rootfsName).then((r) => r.arrayBuffer()) : null,
+  ]);
+  let net = null;
+  if (netArg === "test") net = (await import("./testnet.mjs")).testNet();
+  else if (netArg === "ws") net = wsNet({ proxy: `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/tcp` });
+  else if (netArg.startsWith("ws")) net = wsNet({ proxy: netArg });
+  status.textContent = `running (network: ${netArg})`;
+
+  const tty = {
+    rows: term.rows,
+    cols: term.cols,
+    attach(t) {
+      input = (s) => t.input(s);
+      term.onData((s) => t.input(s));
+      term.onResize(({ rows, cols }) => t.resize(rows, cols));
+      new ResizeObserver(() => fit.fit()).observe(document.getElementById("term"));
+    },
+  };
+  status_ = await run({
+    wasm,
+    elf: new Uint8Array(elf),
+    rootfs: rootfs && new Uint8Array(rootfs),
+    argv: ["-sh"],
+    envp: ["HOME=/root", "PATH=/bin:/sbin:/usr/bin", "TERM=xterm-256color", "PS1=\\w # "],
+    net,
+    tty,
+    write(fd, text) {
+      term.write(text);
+      // A prompt is the shell reading a new line: the next scripted line may go.
+      prompts += (text.match(/ # /g) ?? []).length;
+      if (script) setTimeout(typeNext, 400); // after busybox has read the terminal's cursor-position reply
+    },
+  });
+  term.write(`\r\n[the shell exited with status ${status_}; reload the page for a new one]\r\n`);
+  status.textContent = `exited (${status_})`;
+} catch (e) {
+  term.write(`\r\nhost error: ${(e && e.stack) || e}\r\n`);
+  status.textContent = "host error";
+  status_ = "host-error";
+}
+
+// The screen as text, for run-chrome.py's --dump-dom.
+const buf = term.buffer.active, lines = [];
+for (let i = 0; i < buf.length; i++) lines.push(buf.getLine(i)?.translateToString(true) ?? "");
+document.getElementById("out").textContent = lines.join("\n").replace(/\n+$/, "\n");
+document.body.dataset.exit = String(status_);
+document.body.dataset.done = "1";
+</script>
