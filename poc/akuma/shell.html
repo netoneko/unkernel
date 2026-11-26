@@ -12,6 +12,8 @@
   #status { color: #8a8; }
   #term { flex: 1; min-height: 0; padding: 0 6px 6px; }
   #out { display: none; }
+  /* xterm.css hides its input helper too; this holds even when a server sends that stylesheet with the wrong type. */
+  .xterm-helper-textarea { position: absolute !important; opacity: 0 !important; left: -9999em !important; width: 0 !important; height: 0 !important; resize: none; }
 </style>
 <header><b>akuma on kwemu</b><span>busybox sh, aarch64, in this tab</span><span id="status">loading...</span></header>
 <div id="term"></div>

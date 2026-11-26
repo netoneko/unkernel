@@ -33,7 +33,7 @@ def dns_query(wire):
 
 
 GUID = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
-TYPES = {".wasm": "application/wasm", ".mjs": "text/javascript", ".js": "text/javascript", ".html": "text/html", ".tar": "application/x-tar"}
+TYPES = {".wasm": "application/wasm", ".mjs": "text/javascript", ".js": "text/javascript", ".html": "text/html", ".css": "text/css", ".tar": "application/x-tar"}
 
 
 async def read_frame(r):

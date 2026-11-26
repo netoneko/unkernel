@@ -85,6 +85,12 @@ build() {
 	mkdir -p "$out/rootfs-stage/etc/apk" "$out/rootfs-stage/tmp" "$out/rootfs-stage/root" "$out/rootfs-stage/usr/bin" "$out/rootfs-stage/usr/lib" "$out/rootfs-stage/var"
 	echo "http://dl-cdn.alpinelinux.org/alpine/latest-stable/main" >"$out/rootfs-stage/etc/apk/repositories"
 	echo aarch64 >"$out/rootfs-stage/etc/apk/arch"
+	# What `apk update` / `apk add` need of a root: Alpine's signing keys and an empty package database.
+	"$here/fetch-pkgs.py" "$out/rootfs-stage" alpine-keys >/dev/null
+	mkdir -p "$out/rootfs-stage/lib/apk/db" "$out/rootfs-stage/var/cache/apk"
+	: >"$out/rootfs-stage/lib/apk/db/installed"
+	: >"$out/rootfs-stage/lib/apk/db/triggers"
+	: >"$out/rootfs-stage/etc/apk/world"
 	cp "$out/dl/ld-musl-aarch64.so.1" "$out/rootfs-stage/lib/"
 	ln -sf ld-musl-aarch64.so.1 "$out/rootfs-stage/lib/libc.musl-aarch64.so.1"
 	"$zig" cc -target aarch64-linux-musl -O2 -shared -fPIC -Wl,-soname,libfoo.so -o "$out/rootfs-stage/lib/libfoo.so" "$here/guest/libfoo.c"
@@ -149,13 +155,13 @@ test_all() {
 	log="$(mktemp)"
 	set +e
 	"$here/run-chrome.py" "$out/site" --page shell.html --rootfs rootfs.tar \
-		--keys 'stty size; [ -t 0 ] && echo is-a-tty\nsleep 30\n~\x03\necho after-$?\nexit 5' >"$log" 2>"$log.err"
+		--keys 'stty size; [ -t 0 ] && echo is-a-tty; tty\nps\nsleep 30\n~\x03\necho after-$?\nexit 5' >"$log" 2>"$log.err"
 	got=$?
 	set -e
-	if [ "$got" = 5 ] && grep -aq 'is-a-tty' "$log" && grep -aq 'after-130' "$log"; then
+	if [ "$got" = 5 ] && grep -aq 'is-a-tty' "$log" && grep -aq '^/dev/console' "$log" && grep -aqE '^ +1 root .* -sh' "$log" && grep -aq 'after-130' "$log"; then
 		echo "ok   shell.html (exit $got)"
 	else
-		echo "FAIL shell.html: exit $got (want 5), looking for is-a-tty and after-130"
+		echo "FAIL shell.html: exit $got (want 5), looking for is-a-tty, /dev/console, ps's pid 1 and after-130"
 		head -c 1200 "$log" "$log.err" | sed 's/^/     /'
 		fail=1
 	fi
