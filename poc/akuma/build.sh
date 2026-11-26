@@ -30,8 +30,15 @@ build() {
 	# the second run is a cache hit.)
 	(cd "$root" && "$zig" build -Doptimize=ReleaseFast --prefix "$out/zig")
 	# The Akuma kernel for wasm64: nightly + build-std, pinned by the akuma checkout's rust-toolchain.toml.
-	(cd "$akuma" && KWEMU_LIB_DIR="$out/zig/lib" CARGO_TARGET_DIR="$out/cargo" \
-		cargo rustc --release -Zbuild-std=core,alloc --target wasm64-unknown-unknown -p akuma-kernel-wasm --crate-type cdylib)
+	# With kwemu's JIT tier (kwemu-jit.o; hot guest blocks become wasm through host.mjs's jitHost) unless KWEMU_JIT=0,
+	# which links the interpreter alone (libkwemu.a), as kernel/build.sh does for Linux.
+	if [ "${KWEMU_JIT:-1}" = 0 ]; then
+		(cd "$akuma" && KWEMU_LIB_DIR="$out/zig/lib" CARGO_TARGET_DIR="$out/cargo" \
+			cargo rustc --release -Zbuild-std=core,alloc --target wasm64-unknown-unknown -p akuma-kernel-wasm --crate-type cdylib)
+	else
+		(cd "$akuma" && KWEMU_JIT_OBJ="$out/zig/lib/kwemu-jit.o" CARGO_TARGET_DIR="$out/cargo" \
+			cargo rustc --release -Zbuild-std=core,alloc --target wasm64-unknown-unknown -p akuma-kernel-wasm --crate-type cdylib)
+	fi
 	local site="$out/site"
 	rm -rf "$site"
 	mkdir -p "$site"

@@ -6,7 +6,8 @@
 // clocks and, optionally, a network. Works in a browser (Chrome >= 133, memory64) and in Node >= 24 (the same file).
 //
 // Contract with the module (crates/akuma-kernel-wasm in the akuma repo):
-//   imports  env.host_write(fd, ptr, len)  env.host_now_ns() -> f64  env.host_wall_ns() -> f64
+//   imports  unkernel.kw_host_jit_{caps,compile,free}  (only a module linked with kwemu-jit.o: see jitHost below)
+//            env.host_write(fd, ptr, len)  env.host_now_ns() -> f64  env.host_wall_ns() -> f64
 //            env.host_net_connect(id, ip, port)  env.host_net_send(id, ptr, len)  env.host_net_close(id)
 //            env.host_net_udp(id, ip, port, ptr, len)
 //   exports  memory, akuma_trace(flags), akuma_rootfs_buf(len), akuma_image_buf(len), akuma_args_buf(len),
@@ -37,7 +38,7 @@ export const ECONNREFUSED = 111, ENETUNREACH = 101, ETIMEDOUT = 110, ECONNRESET 
  *           net?: object | null }} o
  * @returns {Promise<number>} the program's exit status (128 + signal on a fatal trap, negative on a boot failure)
  */
-export async function run({ wasm, elf, argv, envp = ["HOME=/", "PATH=/bin:/sbin:/usr/bin", "TERM=dumb"], write, trace = false, rootfs = null, net = null, tty = null }) {
+export async function run({ wasm, elf, argv, envp = ["HOME=/", "PATH=/bin:/sbin:/usr/bin", "TERM=dumb"], write, trace = false, rootfs = null, net = null, tty = null, jit = true }) {
   const dec = [null, new TextDecoder("utf-8"), new TextDecoder("utf-8")];
   let mem, x;
   let kick = () => {};
@@ -110,8 +111,9 @@ export async function run({ wasm, elf, argv, envp = ["HOME=/", "PATH=/bin:/sbin:
   };
   const busy = () => [...queues.values()].some((q) => q.chunks.length || q.err !== undefined || q.eof) || keys.length > 0;
 
-  const noNet = () => { throw new Error("the guest used the network but the page has none"); };
+  const jitter = jitHost({ available: jit });
   const { instance } = await WebAssembly.instantiate(wasm, {
+    unkernel: jitter.imports,
     env: {
       host_write(fd, ptr, len) {
         write(fd, (dec[fd] ?? dec[1]).decode(view(ptr, len), { stream: true }));
@@ -137,6 +139,7 @@ export async function run({ wasm, elf, argv, envp = ["HOME=/", "PATH=/bin:/sbin:
   });
   x = instance.exports;
   mem = x.memory;
+  jitter.attach(x);
 
   const strings = [...argv, ...envp].map((s) => enc.encode(s + "\0"));
   const argsLen = strings.reduce((n, s) => n + s.length, 0);
@@ -196,6 +199,57 @@ export async function run({ wasm, elf, argv, envp = ["HOME=/", "PATH=/bin:/sbin:
       if (ms !== Infinity) timer = setTimeout(kick, ms);
     });
   }
+}
+
+// ---- the JIT ----
+
+/** The host half of kwemu's JIT tier (src/emu/jitcore.zig; the same contract as test/kwemu-jit-host.mjs and
+ *  js/core/jit.ts): kwemu hands over a wasm module for a hot block of guest code, the host compiles it against the
+ *  kernel's memory and table and installs its `f` into the slot kwemu named, keeping what was there for
+ *  kw_host_jit_free. Synchronous, as kw_emu.h requires. A module linked without the JIT never calls it. */
+export function jitHost({ available = true } = {}) {
+  let mem, table, big = true;
+  const saved = new Map();
+  const stats = { compiles: 0, frees: 0, failures: 0, bytes: 0 };
+  const idx = (slot) => (big ? BigInt(slot) : slot);
+  let simd = false;
+  try {
+    // i32x4.splat of 0, dropped: does the engine compile v128?
+    simd = WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 4, 1, 96, 0, 0, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 17, 26, 11]));
+  } catch {}
+  return {
+    stats,
+    imports: {
+      // bit 0 available, bit 4 each module gets the table as env.table, bit 5 SIMD.
+      kw_host_jit_caps: () => (available && table ? 1 | 16 | (simd ? 32 : 0) : 0),
+      kw_host_jit_compile(ptr, len, slot) {
+        try {
+          const bytes = new Uint8Array(mem.buffer, Number(ptr), Number(len)).slice();
+          const inst = new WebAssembly.Instance(new WebAssembly.Module(bytes), { env: { memory: mem, table } });
+          if (!saved.has(slot)) saved.set(slot, table.get(idx(slot)));
+          table.set(idx(slot), inst.exports.f);
+          inst.exports.f(0n, 0n, 0n, 0n); // cpu = 0 returns at once: the engine compiles f now, not on first entry
+          stats.compiles++;
+          stats.bytes += Number(len);
+          return 0;
+        } catch (e) {
+          if (stats.failures++ < 3) console.warn("[akuma] JIT compile failed:", e?.message ?? e);
+          return -1;
+        }
+      },
+      kw_host_jit_free(slot) {
+        if (!saved.has(slot)) return;
+        table.set(idx(slot), saved.get(slot));
+        saved.delete(slot);
+        stats.frees++;
+      },
+    },
+    attach(exports) {
+      mem = exports.memory;
+      table = exports.__indirect_function_table;
+      big = typeof table?.length === "bigint";
+    },
+  };
 }
 
 // ---- backends ----
