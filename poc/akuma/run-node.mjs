@@ -8,6 +8,7 @@
 //
 //   run-node.mjs [--site DIR] [--rootfs rootfs.tar] [--net real|test|none] [--trace] ELF [ARG...]
 //   run-node.mjs --sh 'apk --version; ls /bin'          (runs busybox sh -c)
+//   run-node.mjs --shell                                (an interactive busybox sh on this terminal; exit or ^D ends it)
 import { readFileSync } from "node:fs";
 import net from "node:net";
 import dgram from "node:dgram";
@@ -16,7 +17,7 @@ import { fileURLToPath } from "node:url";
 import { run, EV_CONNECTED, EV_ERROR, EV_EOF, ECONNREFUSED, ECONNRESET, ETIMEDOUT } from "./host.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const opt = { site: path.join(here, "../../vendor/build/akuma-poc/site"), rootfs: "rootfs.tar", net: "real", trace: false, sh: null };
+const opt = { site: path.join(here, "../../vendor/build/akuma-poc/site"), rootfs: "rootfs.tar", net: "real", trace: false, sh: null, shell: false };
 const pos = [];
 for (let i = 2; i < process.argv.length; i++) {
   const a = process.argv[i];
@@ -25,6 +26,7 @@ for (let i = 2; i < process.argv.length; i++) {
   else if (a === "--net") opt.net = process.argv[++i];
   else if (a === "--trace") opt.trace = true;
   else if (a === "--sh") opt.sh = process.argv[++i];
+  else if (a === "--shell") opt.shell = true;
   else pos.push(a);
 }
 
@@ -73,8 +75,24 @@ function nodeNet() {
 }
 
 const wasm = readFileSync(path.join(opt.site, "akuma.wasm"));
-const name = opt.sh ? "busybox.elf" : pos.shift() ?? "nettest.elf";
-const argv = opt.sh ? ["/bin/busybox", "sh", "-c", opt.sh] : [name, ...pos];
+const name = opt.sh || opt.shell ? "busybox.elf" : pos.shift() ?? "nettest.elf";
+const argv = opt.sh ? ["/bin/busybox", "sh", "-c", opt.sh] : opt.shell ? ["-sh"] : [name, ...pos];
+
+// The terminal: this process's own, in raw mode, so every key (^C, arrows, backspace) reaches the kernel's line
+// discipline, which echoes and edits. Without a TTY on stdin (a pipe) the keys still go in; nothing is put in raw mode.
+let tty = null;
+if (opt.shell) {
+  const stdin = process.stdin;
+  tty = {
+    rows: process.stdout.rows || 24,
+    cols: process.stdout.columns || 80,
+    attach(term) {
+      if (stdin.isTTY) stdin.setRawMode(true);
+      stdin.on("data", (b) => term.input(new Uint8Array(b)));
+      process.stdout.on("resize", () => term.resize(process.stdout.rows, process.stdout.columns));
+    },
+  };
+}
 let netBackend = null;
 if (opt.net === "real") netBackend = nodeNet();
 else if (opt.net === "test") netBackend = (await import("./testnet.mjs")).testNet();
@@ -85,6 +103,9 @@ const status = await run({
   argv,
   trace: opt.trace,
   net: netBackend,
+  tty,
+  envp: opt.shell ? ["HOME=/root", "PATH=/bin:/sbin:/usr/bin", `TERM=${process.env.TERM ?? "xterm-256color"}`, "PS1=\\w # "] : undefined,
   write: (fd, text) => (fd === 2 ? process.stderr : process.stdout).write(text),
 });
+if (tty && process.stdin.isTTY) process.stdin.setRawMode(false);
 process.exit(typeof status === "number" ? status & 255 : 1);

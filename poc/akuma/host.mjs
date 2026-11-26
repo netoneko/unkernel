@@ -12,12 +12,18 @@
 //   exports  memory, akuma_trace(flags), akuma_rootfs_buf(len), akuma_image_buf(len), akuma_args_buf(len),
 //            akuma_start(image_len, args_len, argc) -> i32, akuma_step() -> 0 done | 1 busy | 2 idle,
 //            akuma_status(), akuma_wake_at() -> ns, akuma_net_event(id, kind, arg),
-//            akuma_net_rx_buf(id) / _rx_space(id) / _rx_commit(id, n) / _rx_peer(id, ip, port)
+//            akuma_net_rx_buf(id) / _rx_space(id) / _rx_commit(id, n) / _rx_peer(id, ip, port),
+//            akuma_tty_open(rows, cols) -> i32, akuma_tty_in_buf() -> ptr, akuma_tty_input(n) -> taken,
+//            akuma_tty_resize(rows, cols)
 // Pointers and sizes are i64 (wasm64), so they cross the JS boundary as BigInt; ids, ips and ports are numbers.
 //
 // A network backend is { attach(host), tcpConnect(id, ip, port), tcpSend(id, bytes), tcpClose(id),
 // udpSend(id, ip, port, bytes) }; `host` (given to attach) has event(id, kind, arg) with kind 1 connected, 2 failed
 // (errno), 3 closed by the peer, data(id, bytes), and datagram(id, ip, port, bytes). ip is a big-endian u32.
+//
+// A terminal (`tty`) makes the console interactive: { rows, cols, attach(term) }; `term` (given to attach) has
+// input(bytes | string), the keys typed, and resize(rows, cols). The kernel's line discipline (akuma-tty) does the
+// editing and echo, so the host passes keys through raw and writes what comes back (fd 1) as it is.
 
 const enc = new TextEncoder();
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -31,7 +37,7 @@ export const ECONNREFUSED = 111, ENETUNREACH = 101, ETIMEDOUT = 110, ECONNRESET 
  *           net?: object | null }} o
  * @returns {Promise<number>} the program's exit status (128 + signal on a fatal trap, negative on a boot failure)
  */
-export async function run({ wasm, elf, argv, envp = ["HOME=/", "PATH=/bin:/sbin:/usr/bin", "TERM=dumb"], write, trace = false, rootfs = null, net = null }) {
+export async function run({ wasm, elf, argv, envp = ["HOME=/", "PATH=/bin:/sbin:/usr/bin", "TERM=dumb"], write, trace = false, rootfs = null, net = null, tty = null }) {
   const dec = [null, new TextDecoder("utf-8"), new TextDecoder("utf-8")];
   let mem, x;
   let kick = () => {};
@@ -89,7 +95,20 @@ export async function run({ wasm, elf, argv, envp = ["HOME=/", "PATH=/bin:/sbin:
       }
     }
   };
-  const busy = () => [...queues.values()].some((q) => q.chunks.length || q.err !== undefined || q.eof);
+    // Keys typed but not yet taken by the terminal (its input queue was full).
+  const keys = [];
+  const pumpKeys = () => {
+    while (keys.length) {
+      const chunk = keys[0];
+      const n = Math.min(chunk.length, 4096);
+      view(x.akuma_tty_in_buf(), n).set(chunk.subarray(0, n));
+      const took = Number(x.akuma_tty_input(BigInt(n)));
+      if (took < chunk.length) keys[0] = chunk.subarray(took);
+      else keys.shift();
+      if (took < n) break;
+    }
+  };
+  const busy = () => [...queues.values()].some((q) => q.chunks.length || q.err !== undefined || q.eof) || keys.length > 0;
 
   const noNet = () => { throw new Error("the guest used the network but the page has none"); };
   const { instance } = await WebAssembly.instantiate(wasm, {
@@ -137,6 +156,16 @@ export async function run({ wasm, elf, argv, envp = ["HOME=/", "PATH=/bin:/sbin:
     view(p, rootfs.length).set(rootfs);
   }
   x.akuma_trace(trace ? 1 : 0);
+  if (tty) {
+    if (x.akuma_tty_open(tty.rows ?? 24, tty.cols ?? 80) !== 0) throw new Error("the kernel has no terminal");
+    tty.attach?.({
+      input(b) {
+        keys.push(typeof b === "string" ? enc.encode(b) : b);
+        kick();
+      },
+      resize: (rows, cols) => x.akuma_tty_resize(rows, cols),
+    });
+  }
   const boot = x.akuma_start(BigInt(elf.length), BigInt(argsLen), BigInt(argv.length));
   if (boot !== 0) return boot;
 
@@ -147,6 +176,7 @@ export async function run({ wasm, elf, argv, envp = ["HOME=/", "PATH=/bin:/sbin:
     let r;
     do {
       pump();
+      pumpKeys();
       r = x.akuma_step();
     } while (r === 1 && performance.now() - t0 < 10);
     if (r === 0) return x.akuma_status();
