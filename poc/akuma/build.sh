@@ -206,7 +206,9 @@ apk_demo() {
 
 case "${1:-build}" in
 build) build ;;
-test) build && test_all ;;
+# Not `build && test_all`: errexit is off inside a function called on the left of `&&`, so a failed cargo build
+# went on to test the previous module.
+test) build; test_all ;;
 apk-demo) apk_demo ;;
 run)
 	shift
