@@ -16,7 +16,7 @@
 // ?net=test (default)  a fake world: example.test, an HTTP server on 10.0.2.2:80   ?net=none  no network
 // ?net=ws  real TCP through the relay (live.akuma.sh scripts/serve.py) on this origin (or ?net=ws://host:port/tcp for another one)
 // ?trace     trace syscalls and faults on the browser console
-import { run, wsNet } from "./host.mjs";
+import { run, wsNet } from "./host.js";
 const q = new URLSearchParams(location.search);
 // ?sh=COMMANDS runs them with busybox sh -c (apk, wget and the rootfs tools are in /bin)
 const elfName = q.has("sh") ? "busybox.elf" : q.get("elf") ?? "nettest.elf";

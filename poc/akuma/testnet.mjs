@@ -3,7 +3,7 @@
 //
 // The fake world the in-page network test runs against: a resolver that knows example.test, and an HTTP server on
 // 10.0.2.2:80 that answers GET /hello with a body and GET /big with 100000 bytes.
-import { loopbackNet } from "./host.mjs";
+import { loopbackNet } from "./host.js";
 
 const http = (conn) => {
   let buf = "";

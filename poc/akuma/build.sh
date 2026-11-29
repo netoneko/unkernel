@@ -18,7 +18,7 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
 akuma="${AKUMA:-$root/../akuma}"
-# live.akuma.sh holds the JS host (site/host.mjs, site/jit-host.mjs), the Node runner (site/run-node.mjs) and the relay
+# live.akuma.sh holds the JS host (site/host.js, site/jit-host.js), the Node runner (site/run-node.mjs) and the relay
 # (scripts/serve.py).
 live="${LIVE:-$root/../live.akuma.sh}"
 if [ "${1:-}" = --akuma ]; then akuma="$(cd "$2" && pwd)"; shift 2; fi
@@ -26,7 +26,7 @@ out="${OUT:-$root/vendor/build/akuma-poc}"
 zig="${ZIG:-$(ls "$root"/vendor/toolchain/zig-dl/*/zig 2>/dev/null | head -1 || true)}"
 [ -n "$zig" ] || zig="$(command -v zig || true)"
 [ -x "$zig" ] || { echo "zig 0.16 not found (set ZIG=)" >&2; exit 1; }
-[ -f "$live/site/host.mjs" ] || { echo "$live has no site/host.mjs (clone live.akuma.sh next to this checkout, or LIVE=DIR)" >&2; exit 1; }
+[ -f "$live/site/host.js" ] || { echo "$live has no site/host.js (clone live.akuma.sh next to this checkout, or LIVE=DIR)" >&2; exit 1; }
 [ -d "$akuma/crates/akuma-kernel-wasm" ] || { echo "$akuma has no crates/akuma-kernel-wasm (check out the unkernel-poc branch, or --akuma DIR)" >&2; exit 1; }
 
 build() {
@@ -35,7 +35,7 @@ build() {
 	# the second run is a cache hit.)
 	(cd "$root" && "$zig" build -Doptimize=ReleaseFast --prefix "$out/zig")
 	# The Akuma kernel for wasm64: nightly + build-std, pinned by the akuma checkout's rust-toolchain.toml.
-	# With kwemu's JIT tier (kwemu-jit.o; hot guest blocks become wasm through live.akuma.sh's site/jit-host.mjs) unless KWEMU_JIT=0,
+	# With kwemu's JIT tier (kwemu-jit.o; hot guest blocks become wasm through live.akuma.sh's site/jit-host.js) unless KWEMU_JIT=0,
 	# which links the interpreter alone (libkwemu.a), as kernel/build.sh does for Linux.
 	if [ "${KWEMU_JIT:-1}" = 0 ]; then
 		(cd "$akuma" && KWEMU_LIB_DIR="$out/zig/lib" CARGO_TARGET_DIR="$out/cargo" \
@@ -47,7 +47,7 @@ build() {
 	local site="$out/site"
 	rm -rf "$site"
 	mkdir -p "$site"
-	cp "$here/index.html" "$here/shell.html" "$here/testnet.mjs" "$live/site/host.mjs" "$live/site/jit-host.mjs" "$live/site/run-node.mjs" "$site/"
+	cp "$here/index.html" "$here/shell.html" "$here/testnet.mjs" "$live/site/host.js" "$live/site/jit-host.js" "$live/site/package.json" "$live/site/run-node.mjs" "$site/"
 	# xterm.js for shell.html, from the npm registry once (cached under $out/dl), so the site needs no CDN.
 	if [ ! -f "$out/dl/xterm/package/lib/xterm.js" ] || [ ! -f "$out/dl/xterm-fit/package/lib/addon-fit.js" ]; then
 		mkdir -p "$out/dl/xterm" "$out/dl/xterm-fit"

@@ -5,7 +5,7 @@
 
   run-chrome.py SITE_DIR [--elf NAME] [--arg X ...] [--trace] [--timeout S]
 
-SITE_DIR holds index.html, host.mjs, akuma.wasm and the guest ELF(s) (build.sh stages it). The page runs the
+SITE_DIR holds index.html, host.js, akuma.wasm and the guest ELF(s) (build.sh stages it). The page runs the
 program to its end and leaves the console text in <pre id=out|err> and the status in <body data-exit=N>;
 the script dumps the DOM, prints stdout/stderr, and exits with the guest's status (125: host error,
 124: timeout).

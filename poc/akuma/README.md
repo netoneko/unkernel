@@ -22,7 +22,7 @@ Needs Zig 0.16 (`ZIG=` or `vendor/toolchain/zig-dl/*/zig`), the Akuma checkout o
 
 | File | What |
 | --- | --- |
-| `host.mjs` (in live.akuma.sh, `site/host.mjs` + `site/jit-host.mjs`; `build.sh` stages them from `../live.akuma.sh` or `LIVE=`) | The whole host: instantiates the module, gives it a console and a clock, copies the ELF and arguments in, drives `akuma_step`. Browser and Node. Its `tty` option makes the console a terminal: keys go in raw through `akuma_tty_input`, and the kernel's line discipline (Akuma's `akuma-tty`) does the editing and echo. |
+| `host.js` (in live.akuma.sh, `site/host.js` + `site/jit-host.js`; `build.sh` stages them from `../live.akuma.sh` or `LIVE=`) | The whole host: instantiates the module, gives it a console and a clock, copies the ELF and arguments in, drives `akuma_step`. Browser and Node. Its `tty` option makes the console a terminal: keys go in raw through `akuma_tty_input`, and the kernel's line discipline (Akuma's `akuma-tty`) does the editing and echo. |
 | `shell.html` | The interactive shell in a page: xterm.js (fetched from the npm registry by `build.sh`, staged next to it) is the screen and keyboard of the kernel's terminal. Real TCP through a WebSocket relay (live.akuma.sh's `scripts/serve.py`) when served over http (`?net=ws`), none from `file://`; `?keys=` types a script for `run-chrome.py --page shell.html --keys`, which `build.sh test` runs. |
 | `run-node.mjs` (in live.akuma.sh, `site/run-node.mjs`; staged into the site) | Runs a guest under Node with real sockets; `--shell` runs an interactive `busybox sh` on the calling terminal (raw mode, window size and resizes passed through). |
 | `index.html` | A page that runs `?elf=NAME&arg=X...` and leaves the output in `<pre id=out|err>` and the status in `<body data-exit>`. |
@@ -68,8 +68,8 @@ What a kernel module must provide for kwemu, found by reading `include/kw_emu.h`
 
 ## Next steps on this side
 
-1. Share `js/core/jit.ts` with `host.mjs` so the module can be built with the JIT (needs the exported function table).
+1. Share `js/core/jit.ts` with `host.js` so the module can be built with the JIT (needs the exported function table).
 2. A `disk` import (a `kwblk`-style block device from `js/core/block.ts`) so Akuma's ext2 can serve `openat`.
 3. Decide, with the Akuma side, whether a blocking syscall is a JSPI suspension (`WebAssembly.Suspending` imports, as
    `wasm_switch_to`) or an explicit continuation; the former reuses `js/core/kernel.ts`'s machinery.
-4. If this becomes more than a PoC: have the module export the ABI number it was linked against so `host.mjs` can check it, and a CI job (zig + cargo + Chrome) for `build.sh test`.
+4. If this becomes more than a PoC: have the module export the ABI number it was linked against so `host.js` can check it, and a CI job (zig + cargo + Chrome) for `build.sh test`.

@@ -23,14 +23,14 @@
 <script type="module">
 // An interactive shell on the Akuma kernel (wasm64) running unmodified aarch64 busybox on kwemu. The kernel's console is
 // a terminal (Akuma's akuma-tty line discipline); this page is only the screen and the keyboard: xterm.js keys go in raw
-// through host.mjs's `tty` option, and what comes back is written to the screen as it is.
+// through host.js's `tty` option, and what comes back is written to the screen as it is.
 //
 // ?net=ws (the default when served over http, e.g. by live.akuma.sh's scripts/serve.py)  real TCP through the relay (live.akuma.sh scripts/serve.py) on this origin
 // ?net=test  the fake world of testnet.mjs   ?net=none  no network (the default from file://)
 // ?rootfs=NAME  the root file system archive (default rootfs.tar; rootfs-curl.tar has curl installed)
 // ?keys=L1%0AL2  type these lines, one per prompt (a line starting with ~ is typed a second after the previous one
 //               instead, without Enter: `~%03` is ^C to a running program), then report the screen in <pre id=out>
-import { run, wsNet } from "./host.mjs";
+import { run, wsNet } from "./host.js";
 
 const q = new URLSearchParams(location.search);
 const status = document.getElementById("status");
