@@ -254,8 +254,8 @@ export function jitHost({ available = true } = {}) {
 
 // ---- backends ----
 
-/** TCP through a WebSocket-to-TCP proxy (poc/akuma/serve.py): one WebSocket per connection, `?host=IP&port=N`.
- *  UDP (the guest's DNS lookups) goes to `doh`: serve.py's /dns, which forwards the wire-format query to the machine's resolver
+/** TCP through a WebSocket-to-TCP proxy (live.akuma.sh's scripts/serve.py): one WebSocket per connection, `?host=IP&port=N`.
+ *  UDP (the guest's DNS lookups) goes to `doh`: the relay's /dns, which forwards the wire-format query to the machine's resolver
  *  (a DNS-over-HTTPS URL such as https://dns.google/dns-query also works if the server allows CORS). */
 export function wsNet({ proxy, doh = proxy.replace(/^ws/, "http").replace(/\/tcp$/, "/dns") }) {
   let host;

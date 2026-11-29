@@ -11,7 +11,7 @@ poc/akuma/build.sh test                       # kwemu + guests (zig), the Akuma 
 poc/akuma/build.sh run akuma-echo2            # one guest
 poc/akuma/run-chrome.py vendor/build/akuma-poc/site --elf hello.elf --arg one --trace
 poc/akuma/run-node.mjs --shell                # an interactive busybox sh on this terminal, under Node (exit or ^D ends it)
-poc/akuma/serve.py vendor/build/akuma-poc/site # then open http://127.0.0.1:8765/shell.html: the same shell in a browser tab
+../live.akuma.sh/scripts/serve.py vendor/build/akuma-poc/site # then open http://127.0.0.1:8765/shell.html: the same shell in a browser tab
 ```
 
 Needs Zig 0.16 (`ZIG=` or `vendor/toolchain/zig-dl/*/zig`), the Akuma checkout on branch `unkernel-poc` at
@@ -23,7 +23,7 @@ Needs Zig 0.16 (`ZIG=` or `vendor/toolchain/zig-dl/*/zig`), the Akuma checkout o
 | File | What |
 | --- | --- |
 | `host.mjs` | The whole host: instantiates the module, gives it a console and a clock, copies the ELF and arguments in, drives `akuma_step`. Browser and Node. Its `tty` option makes the console a terminal: keys go in raw through `akuma_tty_input`, and the kernel's line discipline (Akuma's `akuma-tty`) does the editing and echo. |
-| `shell.html` | The interactive shell in a page: xterm.js (fetched from the npm registry by `build.sh`, staged next to it) is the screen and keyboard of the kernel's terminal. Real TCP through `serve.py`'s relay when served over http (`?net=ws`), none from `file://`; `?keys=` types a script for `run-chrome.py --page shell.html --keys`, which `build.sh test` runs. |
+| `shell.html` | The interactive shell in a page: xterm.js (fetched from the npm registry by `build.sh`, staged next to it) is the screen and keyboard of the kernel's terminal. Real TCP through a WebSocket relay (live.akuma.sh's `scripts/serve.py`) when served over http (`?net=ws`), none from `file://`; `?keys=` types a script for `run-chrome.py --page shell.html --keys`, which `build.sh test` runs. |
 | `run-node.mjs` | Runs a guest under Node with real sockets; `--shell` runs an interactive `busybox sh` on the calling terminal (raw mode, window size and resizes passed through). |
 | `index.html` | A page that runs `?elf=NAME&arg=X...` and leaves the output in `<pre id=out|err>` and the status in `<body data-exit>`. |
 | `run-chrome.py` | Runs the page in headless Chrome as a `file://` URL (see below) and turns the DOM into stdout, stderr and an exit status. |

@@ -25,7 +25,7 @@
 // a terminal (Akuma's akuma-tty line discipline); this page is only the screen and the keyboard: xterm.js keys go in raw
 // through host.mjs's `tty` option, and what comes back is written to the screen as it is.
 //
-// ?net=ws (the default when served over http, e.g. by serve.py)  real TCP through serve.py's relay on this origin
+// ?net=ws (the default when served over http, e.g. by live.akuma.sh's scripts/serve.py)  real TCP through the relay (live.akuma.sh scripts/serve.py) on this origin
 // ?net=test  the fake world of testnet.mjs   ?net=none  no network (the default from file://)
 // ?rootfs=NAME  the root file system archive (default rootfs.tar; rootfs-curl.tar has curl installed)
 // ?keys=L1%0AL2  type these lines, one per prompt (a line starting with ~ is typed a second after the previous one
